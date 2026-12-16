@@ -1,520 +1,562 @@
-# Simple RAG — Document Workspace
+# RAG Parameter Exploration
 
-Aplikasi Retrieval-Augmented Generation (RAG) untuk mengunggah PDF, mengajukan pertanyaan berdasarkan dokumen, dan membuat brief topik dengan referensi sumber. Backend menggunakan FastAPI, embedding lokal dari Sentence Transformers, Qdrant lokal untuk penyimpanan vektor, serta Groq untuk menghasilkan jawaban.
+## Informasi Eksperimen
 
-Website disajikan langsung oleh FastAPI. Frontend menggunakan HTML, CSS, dan JavaScript tanpa proses build, dengan desain **Material 3 Sky Night** dari [DESIGN-SKYNIGHT-SUBTLE.md](DESIGN-SKYNIGHT-SUBTLE.md).
+- **Nama PDF:** `Minggu 8 - Containerization & Automation.pdf`
+- **Jumlah halaman PDF:** 11 halaman
+- **Isi / topik PDF secara singkat:** Materi kuliah pengantar Containerization & Automation yang membahas perbandingan Virtual Machine vs Docker, konsep dasar dan istilah penting Docker (Image, Container, Volume, Network), arsitektur Docker, fungsi Docker, serta kelebihan dan kekurangan Docker.
 
-## Daftar isi
+# Pertanyaan Pengujian
 
-- [Fitur](#fitur)
-- [Teknologi](#teknologi)
-- [Persiapan](#persiapan)
-- [Instalasi dan menjalankan aplikasi](#instalasi-dan-menjalankan-aplikasi)
-- [Konfigurasi](#konfigurasi)
-- [Penggunaan website](#penggunaan-website)
-- [Format Markdown jawaban](#format-markdown-jawaban)
-- [Cara kerja RAG](#cara-kerja-rag)
-- [Dokumentasi API](#dokumentasi-api)
-- [Struktur proyek](#struktur-proyek)
-- [Penyimpanan dan siklus data](#penyimpanan-dan-siklus-data)
-- [Kustomisasi](#kustomisasi)
-- [Batasan aplikasi](#batasan-aplikasi)
-- [Pemecahan masalah](#pemecahan-masalah)
+## Pertanyaan 1
 
-## Fitur
+Apa itu docker?
 
-- Unggah satu PDF melalui pemilih file atau drag-and-drop.
-- Ekstraksi teks per halaman dan pemecahan menjadi potongan berbasis token.
-- Penyimpanan embedding dan metadata dokumen secara lokal.
-- Pertanyaan dengan jawaban berdasarkan konteks yang ditemukan di knowledge base.
-- Brief topik dengan struktur Summary, Key Points, dan Source References.
-- Referensi nama dokumen dan nomor halaman pada jawaban maupun brief.
-- Renderer Markdown untuk heading, bold, italic, daftar, tabel, kutipan, kode, dan format lainnya.
-- Tombol Copy untuk menyalin respons asli beserta sintaks Markdown-nya.
-- Daftar dokumen yang diunggah dalam sesi tab browser.
-- Indikator koneksi API, status pemrosesan, dan pesan kegagalan.
-- Layout responsif dengan palet navy, aksen biru langit, dan font sesuai spesifikasi desain.
-- Dokumentasi API interaktif bawaan FastAPI.
+## Pertanyaan 2
 
-## Teknologi
+Kenapa docker direkomendasikan?
 
-| Komponen | Implementasi |
-| --- | --- |
-| Web server dan API | FastAPI, Uvicorn |
-| Frontend | HTML, CSS, JavaScript native |
-| Parser Markdown | Marked 18.1.1, file lokal |
-| Sanitasi HTML | DOMPurify 3.4.17, file lokal |
-| Ekstraksi PDF | PyMuPDF |
-| Pemecahan teks | LangChain RecursiveCharacterTextSplitter dengan tokenizer Hugging Face |
-| Embedding | Sentence Transformers |
-| Model embedding | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
-| Database vektor | Qdrant Client dalam mode penyimpanan lokal |
-| Penyedia LLM | Groq melalui `AsyncGroq` |
-| Konfigurasi environment | python-dotenv |
-
-## Persiapan
-
-- Python dengan dukungan dependensi di [requirements.txt](requirements.txt). Python 3.11 atau 3.12 dapat dijadikan pilihan awal untuk environment machine learning; versi Python lain bergantung pada dukungan paket yang dipasang.
-- API key Groq yang memiliki akses ke model yang dikonfigurasi.
-- Koneksi internet untuk instalasi paket, pengunduhan model/tokenizer saat belum tersedia di cache, dan permintaan ke Groq.
-- Ruang penyimpanan untuk paket Python, cache model, PDF, dan database Qdrant.
-
-Tidak diperlukan Node.js, npm, atau server Qdrant terpisah untuk konfigurasi saat ini.
-
-## Instalasi dan menjalankan aplikasi
-
-Jalankan perintah dari direktori proyek yang berisi `main.py`.
-
-### Windows / PowerShell
-
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Jika `.env` sudah ada, gunakan file tersebut; jangan menimpanya saat mengulang instalasi. Isi API key melalui editor:
-
-```dotenv
-GROQ_API_KEY=isi_api_key_groq_anda
-GROQ_MODEL=openai/gpt-oss-120b
-```
-
-Jalankan server:
-
-```powershell
-python -m uvicorn main:app --reload
-```
-
-Jika aktivasi virtual environment diblokir oleh pengaturan PowerShell, panggil interpreter secara langsung:
-
-```powershell
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-.\venv\Scripts\python.exe -m uvicorn main:app --reload
-```
-
-### Linux / macOS
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-cp .env.example .env
-# Edit .env dan isi GROQ_API_KEY sebelum menjalankan server.
-python -m uvicorn main:app --reload
-```
-
-### Alamat aplikasi
-
-| Halaman | Alamat default |
-| --- | --- |
-| Website | http://127.0.0.1:8000/ |
-| Swagger UI | http://127.0.0.1:8000/docs |
-| ReDoc | http://127.0.0.1:8000/redoc |
-| OpenAPI JSON | http://127.0.0.1:8000/openapi.json |
-| Health | http://127.0.0.1:8000/health |
-
-Pada startup pertama, aplikasi memuat model embedding dan tokenizer; proses ini dapat memerlukan pengunduhan sebelum server siap. Untuk mengganti port, tambahkan `--port 8001`. Frontend menggunakan endpoint relatif sehingga otomatis mengikuti host dan port FastAPI.
-
-Untuk menjalankan tanpa pemantauan perubahan kode:
-
-```bash
-python -m uvicorn main:app --host 127.0.0.1 --port 8000
-```
-
-Gunakan satu worker dengan Qdrant lokal karena direktori database dikunci oleh proses yang membukanya.
-
-## Konfigurasi
-
-### Environment variables
-
-Salin [.env.example](.env.example) ke `.env`. File `.env` dimuat oleh `config.py` dan sudah masuk `.gitignore`.
-
-| Nama | Wajib | Nilai / kegunaan |
-| --- | --- | --- |
-| `GROQ_API_KEY` | Ya | API key yang digunakan SDK Groq pada backend |
-| `GROQ_MODEL` | Tidak | Model Groq; default kode saat ini adalah `openai/gpt-oss-120b` |
-
-Nama model default mengikuti konfigurasi proyek. Akses dan ketersediaan model bergantung pada akun Groq; ganti `GROQ_MODEL` dengan model yang tersedia untuk akun Anda bila diperlukan.
-
-API key tidak dikirim ke browser. Permintaan generasi dilakukan oleh backend. Teks konteks yang ditemukan dari dokumen dan pertanyaan/topik dikirim ke Groq untuk menghasilkan respons.
-
-### Parameter di `config.py`
-
-Parameter berikut diatur dalam kode, bukan melalui environment variable:
-
-| Parameter | Nilai saat ini | Fungsi |
-| --- | --- | --- |
-| `UPLOAD_DIR` | `data/uploads/` | Lokasi PDF yang diunggah |
-| `QDRANT_PATH` | `qdrant_data/` | Database vektor lokal |
-| `COLLECTION_NAME` | `rag_documents` | Nama koleksi Qdrant |
-| `EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Model embedding dan tokenizer |
-| `TOP_K` | `4` | Jumlah potongan yang diambil untuk pertanyaan |
-| `BRIEF_TOP_K` | `6` | Jumlah potongan yang diambil untuk brief |
-| `CHUNK_SIZE` | `100` | Target ukuran maksimal potongan berdasarkan tokenizer |
-| `CHUNK_OVERLAP` | `20` | Tumpang tindih token antar potongan |
-
-`llm.py` mengatur temperature generasi ke `0.2`.
-
-Jika model embedding diganti, gunakan koleksi/database yang sesuai dan ingest ulang dokumen. Vektor dari model berbeda tidak semestinya dicampur, bahkan bila dimensinya sama.
-
-## Penggunaan website
-
-### Mengunggah PDF
-
-1. Pilih PDF melalui **browse files** atau seret file ke area **Drop a PDF here**.
-2. Klik **Upload document**.
-3. Tunggu proses pembacaan halaman, chunking, embedding, dan penyimpanan.
-4. Setelah berhasil, dokumen muncul di **Uploaded this session**, beserta jumlah halaman terbaca dan potongan tersimpan.
-
-Gunakan PDF yang memiliki teks yang dapat diseleksi. PDF scan tanpa lapisan teks memerlukan OCR di luar aplikasi ini.
-
-### Mengajukan pertanyaan
-
-1. Pilih tab **Ask a question**.
-2. Masukkan pertanyaan yang spesifik, misalnya `Apa tiga rekomendasi utama dalam laporan ini?`.
-3. Klik **Ask question**, atau tekan `Ctrl+Enter` / `Cmd+Enter`.
-4. Baca respons di **Your answer** dan referensi di **Source references**.
-
-Pertanyaan menelusuri seluruh knowledge base, termasuk dokumen dari sesi sebelumnya. Tidak perlu mengunggah ulang dokumen hanya karena daftar sesi browser kosong.
-
-### Membuat brief
-
-1. Pilih tab **Create a brief**.
-2. Masukkan topik, misalnya `Risiko operasional dan langkah mitigasi`.
-3. Klik **Create brief**, atau tekan `Ctrl+Enter` / `Cmd+Enter`.
-4. Respons ditampilkan pada **Your brief** dengan referensi sumber.
-
-Respons terakhir pada masing-masing tab tetap tersedia selama halaman terbuka. Respons sebelumnya dipertahankan jika permintaan berikutnya gagal. Riwayat percakapan tidak disimpan.
-
-### Status API
-
-Indikator header meminta `/health` ketika halaman dibuka. Tombol refresh memeriksa ulang koneksi. **API online** berarti endpoint health merespons; indikator ini tidak memverifikasi keberhasilan generasi Groq atau kualitas isi knowledge base.
-
-## Format Markdown jawaban
-
-Jawaban dan brief diproses sebagai Markdown dengan GitHub Flavored Markdown (GFM) menggunakan [Marked](https://marked.js.org/). HTML hasil parsing disaring oleh [DOMPurify](https://github.com/cure53/DOMPurify) sebelum ditampilkan.
-
-Format yang didukung:
-
-- Heading `#` sampai `######`.
-- **Bold**, *italic*, ~~strikethrough~~, dan kombinasi penekanan.
-- Daftar bernomor, bullet, daftar bertingkat, dan task list.
-- Tabel dengan heading kolom dan alignment.
-- Kutipan / blockquote dan garis pemisah.
-- Inline code dan blok kode berpagar, termasuk penanda bahasa.
-- Tautan, gambar, serta HTML terbatas seperti `<details>`, `<summary>`, `<sup>`, dan `<sub>`.
-- Pergantian baris biasa ditampilkan sebagai line break.
-
-Contoh output LLM yang dapat dirender:
-
-````markdown
-## Ringkasan
-
-Temuan **utama** adalah peningkatan efisiensi dengan beberapa *catatan*.
-
-| Aspek | Temuan | Prioritas |
-| :--- | :--- | :---: |
-| Proses | Waktu pengerjaan turun | Tinggi |
-| Risiko | Perlu pemantauan berkala | Sedang |
-
-### Tindak lanjut
-
-1. Tinjau rekomendasi.
-2. Tetapkan penanggung jawab.
-
-- [x] Identifikasi masalah
-- [ ] Susun rencana
-
-> Kesimpulan harus tetap merujuk pada dokumen sumber.
-
-Gunakan `TOP_K` untuk mengatur jumlah potongan konteks.
-
-```python
-print("Contoh blok kode")
-```
-````
-
-Tabel lebar dan blok kode memiliki scroll horizontal. Area tabel dapat difokuskan dengan keyboard. Tautan dibuka di tab baru. Checkbox task list ditampilkan sebagai status, bukan kontrol yang bisa diedit.
-
-Tombol **Copy** menyalin respons asli, sehingga sintaks Markdown tetap bisa ditempel ke editor lain. Jika library lokal tidak termuat, respons ditampilkan sebagai teks biasa.
-
-Renderer tidak menjalankan script, CSS arbitrer, iframe, atau event handler dari output LLM. Rumus LaTeX, diagram Mermaid, dan syntax highlighting berwarna belum memiliki renderer khusus; blok kode tetap tampil dengan font monospace. Pemformatan mengikuti isi yang dihasilkan LLM—renderer tidak otomatis mengubah paragraf menjadi tabel.
-
-Library Markdown disimpan pada `static/vendor/`, sehingga rendering tidak memerlukan CDN saat runtime. Font tetap menggunakan Google Fonts dengan fallback sans-serif/monospace jika tidak tersedia.
-
-## Cara kerja RAG
-
-### Pipeline ingestion
+# Baseline Configuration
 
 ```text
-PDF
-  → ekstraksi teks per halaman (PyMuPDF)
-  → pemecahan teks berbasis tokenizer
-  → embedding lokal (Sentence Transformers)
-  → penyimpanan vektor dan metadata di Qdrant
+Temperature: 0.2
+TOP_K: 4
+Chunk Size: 100
+Chunk Overlap: 20
+Embedding Model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+LLM Model: openai/gpt-oss-120b
 ```
 
-Setiap potongan menyimpan teks, nama sumber, nomor halaman asli PDF, dan indeks potongan dalam halaman. Halaman tanpa teks dilewati. Karena itu, `pages_read` menghitung halaman yang memiliki teks, bukan selalu total halaman PDF.
+# Experiment 1 - Temperature
 
-### Pipeline pertanyaan / brief
+Gunakan pertanyaan yang sama pada seluruh percobaan.
+
+## Temperature = 0.0
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah platform containerization yang mengemas sebuah aplikasi beserta semua dependensinya ke dalam Docker container sehingga aplikasi dapat dijalankan secara konsisten di berbagai environment tanpa masalah kompatibilitas. (Sumber: Minggu 8 – Containerization & Automation.pdf, halaman 6)
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena:
+
+- **Portabilitas** – Container Docker berisi semua dependensi aplikasi sehingga dapat dijalankan di perangkat apa pun tanpa perlu konfigurasi tambahan.
+- **Automasi** – Dengan cron job dan container Docker, proses dapat diotomatisasi dengan mudah.
+- **Menghindari masalah kompatibilitas** – Karena semua konfigurasi dan dependensi sudah terpaket dalam image, aplikasi tidak terpengaruh perbedaan sistem operasi.
+- **Setup cepat** – Contohnya, menyiapkan server MySQL dapat dilakukan hanya dengan satu perintah CLI, menghemat waktu dibanding instalasi manual.
+
+(Sumber: _Minggu 8 - Containerization & Automation.pdf_, halaman 10, 6, 9)
+
+### Observation
+
+Jawaban yang di hasilin rapi, to the point, konsisten. Bahkan saat di pertanyaan model langsung merangkum dengan membuat bullet list yang mudah dibaca.
+
+## Temperature = 0.2
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah platform containerization yang mengemas sebuah aplikasi beserta semua dependensinya ke dalam Docker container—sebuah paket software yang berisi semua konfigurasi dan instruksi yang diperlukan untuk menjalankan, memulai, atau menghentikan aplikasi secara konsisten di berbagai sistem. (Sumber: Minggu 8 - Containerization & Automation.pdf, halaman 6)
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena memberikan portabilitas—container berisi semua dependensi sehingga aplikasi dapat dijalankan di perangkat apa pun tanpa konfigurasi tambahan—dan otomasi yang memudahkan penjadwalan serta eksekusi tugas melalui cron job. Selain itu, Docker menghilangkan masalah kompatibilitas antar sistem dan memungkinkan setup cepat (misalnya instalasi MySQL hanya dengan satu perintah CLI).
+Source: “Kelebihan dan Kekurangan Docker”, Minggu 8 – Containerization & Automation.pdf, p. 10; “Konsep Dasar Docker”, p. 6.
+
+### Observation
+
+Isi responnya masih sama persis dengan pengetesan dengan temperatur **0.0** yang agak beda terletak pada penyajian kalimatnya yang berubah dari _bullet list_ menjadi paragraf yang lebih mengalir
+
+## Temperature = 0.8
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah platform containerization yang mengemas sebuah aplikasi beserta semua dependensi, konfigurasi, dan instruksi yang diperlukan ke dalam **Docker container**. Dengan cara ini aplikasi dapat dijalankan secara konsisten di berbagai sistem tanpa masalah kompatibilitas, karena semua yang dibutuhkan sudah termasuk dalam container (dikelola melalui _image Docker_)【Minggu 8 - Containerization & Automation.pdf | Page 6】.
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena memberikan **portabilitas**—container berisi semua dependensi sehingga aplikasi dapat dijalankan di perangkat apa pun tanpa konfigurasi tambahan—dan **automasi** yang memudahkan penjadwalan tugas via cron atau CLI. Selain itu, Docker menghilangkan masalah kompatibilitas antar sistem dan memungkinkan **setup cepat** (misalnya instalasi MySQL hanya dengan satu perintah)【Source: Minggu 8 - Containerization & Automation.pdf | Page: 10】【Source: Minggu 8 - Containerization & Automation.pdf | Page: 6】.
+
+### Observation
+
+format respon menjadi lebih ekspresif atau bervariasi. terlihat pada teks yang di hasilkan ada banyak penekanan _bold_, _italic_, serta gaya penulisan sitasi yang berbeda. Informasi faktualnya tetap benar karena tetap dibatasi oleh system prompt RAG.
+
+## Kesimpulan Experiment Temperature
+
+- **Apa perubahan yang paling terlihat?**
+  Perubahan paling terasa ada pada gaya penulisan, struktur kalimat, dan cara penulisan sitasi, sedangkan fakta intinya tetap sama.
+- **Menurut kalian nilai mana yang paling cocok untuk aplikasi RAG ini?**
+  Menurut saya pribadi, menggunakan Temperature di **0.2** atau **0.0** sudah cocok
+- **Kenapa?**
+  Karena aplikasi RAG untuk materi kuliah membutuhkan jawaban yang konsisten, faktual, dan tidak berubah-ubah terlalu jauh setiap kali ditanya, namun 0.2 tetap terasa natural dibaca.
+
+# Experiment 2 - TOP_K
+
+## TOP_K = 1
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah platform containerization yang mengemas sebuah aplikasi beserta semua dependensinya ke dalam **Docker container**. Setiap container berisi konfigurasi dan instruksi yang dijalankan melalui sebuah **image Docker**, sehingga pengguna tidak lagi menghadapi masalah kompatibilitas saat menjalankan aplikasi di berbagai sistem [Source: Minggu 8 - Containerization & Automation.pdf, hal 6].
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena memberikan **portabilitas**—container berisi semua yang dibutuhkan aplikasi sehingga dapat dijalankan di perangkat mana pun tanpa konfigurasi tambahan—dan **otomasi**—dengan cron job dan container Docker, pekerjaan dapat diotomatisasi dengan mudah【Minggu 8 - Containerization & Automation.pdf, hal 10】.
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - `Minggu 8 - Containerization & Automation.pdf` (Page 6) — `0.6457`
+- **Pertanyaan 2:**
+  - `Minggu 8 - Containerization & Automation.pdf` (Page 10) — `0.5910`
+
+### Observation
+
+Untuk Pertanyaan 1, jawabannya terpusat di 1 bagian Halaman 6, `TOP_K = 1` sudah cukup menjawab.
+
+Namun untuk Pertanyaan 2, jawabannya jadi kurang lengkap. Di jawaban hanya menyebut _portabilitas_ dan _otomasi_ dari Halaman 10, sedangkan alasan _setup cepat_ di Halaman 9 dan _kompatibilitas_ di Halaman 6 terlewat.
+
+## TOP_K = 4
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah sebuah paket software yang berisi semua dependensi, konfigurasi, dan instruksi yang diperlukan untuk menjalankan suatu aplikasi dalam sebuah container. Dengan Docker, aplikasi dapat dijalankan secara konsisten di berbagai environment tanpa masalah kompatibilitas【Minggu 8 - Containerization & Automation.pdf | Page 6】.
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena:
+
+- **Portabilitas** – Container Docker membawa semua dependensi aplikasi, sehingga aplikasi dapat dijalankan di perangkat mana pun tanpa perlu konfigurasi tambahan【Minggu 8 - Containerization & Automation.pdf | Page: 10】.
+- **Automasi** – Dengan cron job dan container Docker, proses dapat diotomatisasi dengan mudah【Minggu 8 - Containerization & Automation.pdf | Page: 10】.
+- **Menghindari masalah kompatibilitas** – Karena semua konfigurasi dan dependensi sudah terbungkus dalam image, pengguna tidak lagi menghadapi isu kompatibilitas antar sistem【Minggu 8 - Containerization & Automation.pdf | Page: 6】.
+- **Setup cepat** – Contohnya, penyetelan server MySQL dapat dilakukan hanya dengan satu perintah CLI, menghemat waktu dibandingkan instalasi manual【Minggu 8 - Containerization & Automation.pdf | Page: 9】.
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 6 — `0.6457` _(2 chunk dari hal. 6: `0.6457` dan `0.4865`)_
+  - Page 8 — `0.6192`
+  - Page 10 — `0.5758`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5910`
+  - Page 6 — `0.5329`
+  - Page 9 — `0.5148`
+  - Page 8 — `0.5014`
+
+### Observation
+
+Yang paling terlihat di sini ada di jawaban Pertanyaan 2 yang jauh lebih lengkap dibanding `TOP_K = 1`. Terlihat kalau LLM mendapat gabungan konteks dari Halaman 10, 6, dan 9 sekaligus, sehingga keempat alasan utama Docker terangkum utuh.
+
+## TOP_K = 8
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah platform yang menyediakan **container**—paket perangkat lunak yang berisi semua dependensi, konfigurasi, dan instruksi (melalui _image Docker_) yang diperlukan untuk menjalankan suatu aplikasi secara terisolasi. Dengan container ini, aplikasi dapat dijalankan dengan cara yang sama di berbagai lingkungan tanpa masalah kompatibilitas【Source: Minggu 8 - Containerization & Automation.pdf | Page: 6】.
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena memberikan **portabilitas**—container berisi semua dependensi sehingga aplikasi dapat dijalankan di perangkat apa pun tanpa masalah kompatibilitas ([Minggu 8, p. 6‑10]). Selain itu Docker memudahkan **otomasi** (misalnya lewat cron job) dan memungkinkan **setup cepat** seperti instalasi MySQL hanya dengan satu perintah CLI ([Minggu 8, p. 9]). Keuntungan‑keuntungan ini menjadikannya pilihan yang praktis untuk pengembangan dan deployment aplikasi.
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 6 — `0.6457`
+  - Page 8 — `0.6192`
+  - Page 10 — `0.5758`
+  - Page 7 — `0.4559`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5910`
+  - Page 6 — `0.5329`
+  - Page 9 — `0.5148`
+  - Page 8 — `0.5014`
+  - Page 3 — `0.3964`
+
+### Observation
+
+Menambah `TOP_K = 8` tidak menambah informasi baru, malah ikut menarik halaman yang kurang relevan seperti Halaman 3 dan terlihat kalau skor nya rendah di `0.3964`. Konteks prompt jadi lebih panjang tapi kualitas jawaban ga lebih baik dari `TOP_K = 4`.
+
+## Kesimpulan Experiment TOP_K
+
+- **Apakah TOP_K yang lebih besar selalu menghasilkan jawaban yang lebih baik?**
+  Setelah dites ternyata **Tidak**. Saat `TOP_K` terlalu besar seperti contohnya tadi di `8`, chunk dengan skor kemiripan rendah ikut masuk ke prompt tanpa menambah informasi penting dan malah memboroskan token.
+- **Menurut kalian TOP_K mana yang paling cocok untuk PDF yang digunakan?**
+  Menurut saya berdasarkan pengetesan, `TOP_K = 4` sudah cukup.
+- **Kenapa?**
+  Karena pada PDF slide 11 halaman ini, informasi satu topik tersebar di 2–3 halaman terkait, yaitu di halaman 6, 9, dan 10. `TOP_K = 4` mampu menangkap seluruh halaman relevan tersebut tanpa menarik slide yang tidak perlu.
+
+# Experiment 3 - Chunk Size
+
+Gunakan `CHUNK_OVERLAP = 20` untuk seluruh percobaan.
+
+## Chunk Size = 50
+
+### Chunks Stored
+
+`47`
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah platform containerization yang memungkinkan aplikasi dan semua dependensinya dibungkus dalam satu paket — Docker container. Container tersebut berisi semua yang diperlukan agar aplikasi dapat dijalankan di mana saja. Docker terdiri atas dua komponen utama: **Client Docker** (yang digunakan lewat CLI untuk membuat, mengelola, dan menjalankan container) dan **Server Docker** atau daemon Docker yang mengeksekusi perintah tersebut【Source: Minggu 8 - Containerization & Automation.pdf | Page: 6】.
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena memberikan **portabilitas**—aplikasi yang dibangun atau di‑install dalam container dijamin dapat berjalan di perangkat mana pun [Source: Minggu 8 - Containerization & Automation.pdf | Page 10]. Selain itu, Docker memudahkan **mencoba software baru** tanpa harus melakukan instalasi manual, sehingga proses pengujian menjadi cepat dan aman [Source: Minggu 8 - Containerization & Automation.pdf | Page 9]. Dengan mengemas semua dependensi dalam satu paket container, Docker memastikan konsistensi lingkungan kerja di berbagai sistem.
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 8 — `0.6151`
+  - Page 6 — `0.5825`
+  - Page 10 — `0.5564`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5984`
+  - Page 9 — `0.5210`
+  - Page 6 — `0.5164`
+  - Page 8 — `0.5106`
+
+### Observation
+
+Jumlah chunk melonjak hampir dua kali lipat di `47` chunk. Karena potongan teks terlalu pendek, konteks tiap halaman jadi kepecah.
+
+Pada Pertanyaan 1, skor Halaman 8 `0.6151` malah mengalahkan Halaman 6 `0.5825` sehingga definisi Docker bercampur dengan penjelasan Client-Server yang seharusnya tidak perlu di jelaskan, dan pada Pertanyaan 2 poin _Automasi (cron job)_ di Halaman 10 terpotong ke chunk lain sehingga hilang dari jawaban.
+
+## Chunk Size = 100
+
+### Chunks Stored
+
+`26`
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah sebuah paket software yang berisi semua dependensi, konfigurasi, dan instruksi yang diperlukan untuk menjalankan suatu aplikasi dalam sebuah container. Dengan Docker, aplikasi dapat dijalankan secara konsisten di berbagai lingkungan tanpa masalah kompatibilitas [Source: Minggu 8 - Containerization & Automation.pdf | Page: 6].
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena:
+
+- **Portabilitas** – Container Docker berisi semua dependensi aplikasi sehingga dapat dijalankan di perangkat apa pun tanpa konfigurasi tambahan.
+- **Automasi** – Dengan cron job dan Docker, proses dapat diotomatisasi dengan mudah.
+- **Menghindari masalah kompatibilitas** – Karena semua konfigurasi dan dependensi sudah dibungkus dalam image, aplikasi tidak terpengaruh perbedaan sistem operasi.
+- **Setup cepat** – Contohnya, server MySQL dapat dipasang hanya dengan satu perintah CLI, menghemat waktu persiapan.
+
+(Sumber: _Minggu 8 - Containerization & Automation.pdf_, halaman 10, 6, 9)
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 6 — `0.6457`
+  - Page 8 — `0.6192`
+  - Page 10 — `0.5758`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5910`
+  - Page 6 — `0.5329`
+  - Page 9 — `0.5148`
+  - Page 8 — `0.5014`
+
+### Observation
+
+Jumlah chunk lebih pas di `26` chunk. Satu paragraf di slide tidak terpotong terlalu pendek, skor kemiripan Halaman 6 pada Pertanyaan 1 paling tinggi di `0.6457`, dan keempat poin rekomendasi pada Pertanyaan 2 terjawab jelas.
+
+## Chunk Size = 120
+
+### Chunks Stored
+
+`22`
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah sebuah platform yang menyediakan **container**—paket software yang berisi semua dependensi, konfigurasi, dan instruksi yang diperlukan untuk menjalankan suatu aplikasi secara konsisten di berbagai lingkungan. Dengan Docker, aplikasi dapat dijalankan dengan cara yang sama di sistem mana pun, menghindari masalah kompatibilitas. _(Sumber: Minggu 8 - Containerization & Automation.pdf, hal 6)_
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena memberikan **portabilitas**—container berisi semua dependensi sehingga aplikasi dapat dijalankan di perangkat apa pun tanpa konfigurasi tambahan, serta **otomasi**—dengan cron job dan perintah CLI satu baris, proses seperti setup server (misalnya MySQL) dapat dilakukan dengan cepat. Selain itu, Docker menghilangkan masalah kompatibilitas antar lingkungan karena aplikasi berjalan dengan cara yang sama di semua sistem.
+**Sumber:** Minggu 8 – Containerization & Automation.pdf, halaman 10 (kelebihan Docker) dan halaman 6 (konsep dasar Docker).
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 6 — `0.6144`
+  - Page 8 — `0.5929`
+  - Page 10 — `0.5758`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5910`
+  - Page 6 — `0.5168`
+  - Page 9 — `0.5148`
+
+### Observation
+
+Jumlah chunk turun lagi jadi `22` chunk. Kualitas jawabannya masih bagus dan lengkap, tapi skor kemiripan tertingginya sedikit turun ke `0.6144` dibanding ukuran 100 tadi yang dapat `0.6457`. Ini karena satu chunk mulai ikut menggabungkan kalimat sejarah Docker yang kurang nyambung sama definisinya.
+
+## Kesimpulan Experiment Chunk Size
+
+- **Apa hubungan Chunk Size dengan jumlah chunk yang tersimpan?**
+  Berbanding terbalik. Makin kecil `Chunk Size`, makin banyak jumlah `chunks_stored` yang tersimpan di Qdrant. Dari tes tadi kelihatan jelas: ukuran `50` menghasilkan `47` chunk, ukuran `100` menghasilkan `26` chunk, dan ukuran `120` turun jadi `22` chunk.
+- **Apakah chunk yang lebih kecil selalu menghasilkan retrieval yang lebih baik?**
+  Ternyata **Tidak**. Pas dicoba di `Chunk Size = 50`, teks penjelasan di satu slide kepotong terlalu pendek sampai urutan skor halamannya geser dan ada poin jawaban yang hilang.
+- **Menurut kalian Chunk Size mana yang paling cocok?**
+  Menurut saya `Chunk Size = 100` paling pas.
+- **Kenapa?**
+  Karena skor kemiripannya paling tinggi di `0.6457`, isi penjelasan per slide tetap utuh, dan ukurannya masih aman di bawah batas maksimal `128` token dari model embedding yang dipakai.
+
+# Experiment 4 - Chunk Overlap
+
+Gunakan `CHUNK_SIZE = 100` untuk seluruh percobaan.
+
+## Chunk Overlap = 0
+
+### Chunks Stored
+
+`25`
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah platform containerization yang mengemas sebuah aplikasi beserta semua dependensinya ke dalam **Docker container**. Container ini berisi semua konfigurasi dan instruksi yang diperlukan untuk menjalankan (atau menghentikan) aplikasi, sehingga aplikasi dapat berjalan secara konsisten di berbagai sistem tanpa masalah kompatibilitas【Minggu 8 - Containerization & Automation.pdf | Page 6】.
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena:
+
+- **Portabilitas** – Container Docker berisi semua dependensi aplikasi, sehingga aplikasi dapat dijalankan di perangkat apa pun tanpa perlu konfigurasi tambahan. [Source: Minggu 8 - Containerization & Automation.pdf, hal 10]
+- **Automasi** – Dengan cron job dan container Docker, proses dapat diotomatisasi dengan mudah. [Source: Minggu 8 - Containerization & Automation.pdf, hal 10]
+- **Menghindari masalah kompatibilitas** – Karena semua konfigurasi dan dependensi sudah terpaket dalam image, pengguna tidak lagi menghadapi isu kompatibilitas antar sistem. [Source: Minggu 8 - Containerization & Automation.pdf, hal 6]
+- **Setup cepat** – Contohnya, penyetelan server MySQL dapat dilakukan hanya dengan satu perintah CLI, menghemat waktu dibanding instalasi manual. [Source: Minggu 8 - Containerization & Automation.pdf, hal 9]
+
+Dengan kelebihan‑kelebihan tersebut, Docker menjadi pilihan yang efisien untuk mengembangkan, mendistribusikan, dan menjalankan aplikasi.
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 6 — `0.6457`
+  - Page 8 — `0.6192`
+  - Page 10 — `0.5758`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5910`
+  - Page 6 — `0.5329`
+  - Page 9 — `0.5148`
+  - Page 8 — `0.5014`
+
+### Observation
+
+Tanpa overlap sama sekali di `0`, jumlah chunk yang tersimpan paling sedikit yaitu `25` chunk. Kebetulan karena isi PDF ini bentuknya slide singkat per halaman, bagian intinya masih aman di awal halaman jadi jawabannya tetap bener, tapi tetap rawan memutus kalimat kalau ketemu halaman yang teksnya panjang.
+
+## Chunk Overlap = 20
+
+### Chunks Stored
+
+`26`
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah sebuah platform yang mengemas aplikasi beserta semua dependensinya ke dalam **container**. Setiap Docker container berisi semua konfigurasi, pustaka, dan instruksi (melalui _image Docker_) yang diperlukan agar aplikasi dapat dijalankan secara konsisten di berbagai sistem tanpa masalah kompatibilitas【Minggu 8 - Containerization & Automation.pdf | Page 6】.
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena:
+
+- **Portabilitas** – Container Docker membawa semua dependensi aplikasi, sehingga aplikasi dapat dijalankan di perangkat apa pun tanpa perlu konfigurasi tambahan. [Source: Minggu 8 – Containerization & Automation.pdf, hal 10]
+- **Automasi** – Dengan Docker (dipadukan dengan cron job) proses otomatisasi menjadi mudah. [Source: Minggu 8 – Containerization & Automation.pdf, hal 10]
+- **Menghindari masalah kompatibilitas** – Karena semua konfigurasi dan dependensi sudah dibundel dalam image, pengguna tidak lagi menghadapi konflik versi atau perbedaan sistem operasi. [Source: Minggu 8 – Containerization & Automation.pdf, hal 6]
+- **Setup cepat** – Contohnya, menyiapkan server MySQL dapat dilakukan hanya dengan satu perintah CLI, menghemat waktu dibanding instalasi manual. [Source: Minggu 8 – Containerization & Automation.pdf, hal 9]
+
+Dengan kelebihan‑kelebihan tersebut, Docker menjadi pilihan yang efisien untuk pengembangan, deployment, dan pengelolaan aplikasi.
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 6 — `0.6457`
+  - Page 8 — `0.6192`
+  - Page 10 — `0.5758`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5910`
+  - Page 6 — `0.5329`
+  - Page 9 — `0.5148`
+  - Page 8 — `0.5014`
+
+### Observation
+
+Jumlah chunk naik sedikit jadi `26` chunk. Sambungan kalimat antar potongan teks di halaman yang agak panjang jadi lebih aman tanpa bikin banyak teks berulang.
+
+## Chunk Overlap = 40
+
+### Chunks Stored
+
+`26`
+
+### Actual Output
+
+**Pertanyaan 1**
+
+###### _Apa itu docker?_
+
+Docker adalah sebuah platform yang mengemas aplikasi beserta semua dependensinya ke dalam **container**. Setiap Docker container berisi semua konfigurasi, pustaka, dan instruksi (melalui _image Docker_) yang diperlukan agar aplikasi dapat dijalankan secara konsisten di berbagai sistem tanpa masalah kompatibilitas【Minggu 8 - Containerization & Automation.pdf | Page 6】.
+
+**Pertanyaan 2**
+
+###### _Kenapa docker direkomendasikan?_
+
+Docker direkomendasikan karena memberikan **portabilitas**—container berisi semua dependensi sehingga aplikasi dapat dijalankan di perangkat apa pun tanpa konfigurasi tambahan—dan **otomasi** yang memudahkan penjadwalan serta pengelolaan tugas melalui cron job atau CLI. Selain itu, Docker menghilangkan masalah kompatibilitas antar sistem dan memungkinkan **setup cepat** (misalnya instalasi MySQL hanya dengan satu perintah)【Source: Minggu 8 - Containerization & Automation.pdf | Page: 10】.
+
+### Sources / Similarity Score
+
+- **Pertanyaan 1:**
+  - Page 6 — `0.6457`
+  - Page 8 — `0.6192`
+  - Page 10 — `0.5758`
+- **Pertanyaan 2:**
+  - Page 10 — `0.5910`
+  - Page 6 — `0.5329`
+  - Page 9 — `0.5148`
+  - Page 8 — `0.5014`
+
+### Observation
+
+Waktu overlap dinaikkan dari `20` ke `40`, ternyata jumlah chunk tetap sama di `26` dan skor kemiripannya juga tidak berubah. Soalnya teks PDF ini sudah dipisah per halaman slide yang pendek-pendek, jadi overlap besar cuma bikin teks yang diulang antar chunk makin banyak aja.
+
+## Kesimpulan Experiment Chunk Overlap
+
+- **Apa pengaruh Chunk Overlap yang kalian lihat?**
+  Pas overlap dinaikkan dari `0` ke `20`, jumlah chunk nambah sedikit dari `25` ke `26` karena ujung kalimat di chunk sebelumnya dibawa lagi ke chunk berikutnya. Tapi untuk PDF model slide singkat seperti ini, efeknya memang tidak sebesar `Chunk Size` atau `TOP_K`.
+- **Apakah overlap yang lebih besar selalu menghasilkan jawaban yang lebih baik?**
+  **Tidak selalu**. Di angka `40`, hasil jawaban dan skornya sama saja dengan `20`, malah cuma nambah teks yang diulang-ulang antar chunk.
+- **Menurut kalian nilai mana yang paling cocok?**
+  Menurut saya `Chunk Overlap = 20` sudah paling pas buat jaga sambungan kalimat tanpa bikin banyak duplikasi teks.
+
+# Final Configuration
 
 ```text
-Pertanyaan atau topik
-  → embedding query
-  → pencarian similarity di Qdrant
-  → penggabungan potongan sebagai konteks
-  → pengiriman system prompt + konteks ke Groq
-  → respons teks + metadata sumber
-  → rendering Markdown di browser
+Temperature: 0.2
+TOP_K: 4
+Chunk Size: 100
+Chunk Overlap: 20
 ```
 
-Pencarian menggunakan cosine similarity. Pertanyaan mengambil maksimal `TOP_K` potongan, sedangkan brief mengambil maksimal `BRIEF_TOP_K` potongan. Referensi sumber dideduplikasi berdasarkan pasangan nama dokumen dan halaman.
+# Final Questions
 
-`score` adalah skor kemiripan hasil pencarian, bukan persentase keyakinan LLM. Daftar `sources` menunjukkan halaman yang masuk ke konteks; daftar ini tidak menjamin setiap klaim jawaban memiliki kutipan individual.
+### 1. Parameter mana yang paling terasa memengaruhi hasil aplikasi kalian?
 
-## Dokumentasi API
+Yang paling kerasa itu `TOP_K` dan `Chunk Size`. Waktu `TOP_K` diset ke `1` atau `Chunk Size` dikecilkan ke `50`, beberapa poin jawaban tentang alasan memilih Docker langsung hilang karena potongannya kependekan atau halaman lainnya tidak ikut keambil.
 
-Contoh respons di bawah bersifat ilustratif. Isi jawaban, jumlah potongan, dan skor akan mengikuti dokumen dan hasil model.
+### 2. Apakah Temperature memengaruhi Retrieval atau Generation? Jelaskan
 
-### Ringkasan route
+Hanya memengaruhi **Generation**. `Temperature` cuma mengatur gaya bahasa LLM waktu merangkai jawaban, sedangkan hasil pencarian chunk dan skor di Qdrant tidak berubah sama sekali.
 
-| Method | Route | Fungsi |
-| --- | --- | --- |
-| `GET` | `/` | Halaman website |
-| `GET` | `/static/{path}` | Asset frontend dan library lokal |
-| `GET` | `/health` | Status dasar API |
-| `POST` | `/ingest` | Unggah dan indeks PDF |
-| `POST` | `/ask` | Pertanyaan berbasis dokumen |
-| `POST` | `/brief` | Brief berdasarkan topik |
-| `GET` | `/docs` | Swagger UI |
-| `GET` | `/redoc` | Dokumentasi ReDoc |
-| `GET` | `/openapi.json` | Skema OpenAPI |
+### 3. Apakah TOP_K yang lebih besar selalu menghasilkan jawaban yang lebih baik?
 
-### `GET /health`
+Tidak. Contohnya pas dites di `TOP_K = 8`, halaman yang kurang nyambung seperti Halaman 3 dengan skor rendah `0.3964` malah ikut ketarik masuk ke prompt. Jadinya cuma bikin boros token tanpa bikin jawabannya lebih bagus.
 
-```json
-{
-  "status": "OK"
-}
-```
+### 4. Apa yang terjadi ketika Chunk Size dibuat lebih kecil?
 
-### `POST /ingest`
+Jumlah chunk langsung naik banyak sampai `47` chunk di ukuran `50`. Penjelasan di satu slide jadi kepecah kecil-kecil, akibatnya urutan skor halaman bisa meleset dan informasi yang didapat LLM jadi sepotong-sepotong.
 
-Kirim `multipart/form-data` dengan field `file` berisi satu PDF. Jangan menggunakan JSON untuk endpoint ini.
+### 5. Setelah melakukan eksperimen, apa fungsi Chunk Overlap menurut pemahaman kalian?
 
-```bash
-curl -X POST http://127.0.0.1:8000/ingest -F "file=@laporan.pdf"
-```
+Fungsinya buat jaga sambungan kalimat di batas potongan chunk, supaya kalau ada kalimat penting yang pas kepotong di akhir chunk pertama, konteksnya tetap kebawa di awal chunk berikutnya.
 
-Pada Windows PowerShell, gunakan `curl.exe` untuk contoh multipart di atas.
+### 6. Kenapa perubahan Chunk Size dan Chunk Overlap membutuhkan ingestion ulang?
 
-Contoh respons:
+Karena dua parameter ini dipakai waktu proses awal memotong teks PDF dan menyimpannya jadi vektor ke Qdrant. Kalau folder `qdrant_data/` tidak dihapus dan tidak di-ingest ulang, aplikasi bakal tetap membaca potongan chunk lama.
 
-```json
-{
-  "source": "laporan.pdf",
-  "pages_read": 12,
-  "chunks_stored": 84
-}
-```
+### 7. Kenapa perubahan Temperature tidak membutuhkan ingestion ulang?
 
-| Field | Arti |
-| --- | --- |
-| `source` | Nama file yang dipakai sebagai sumber |
-| `pages_read` | Jumlah halaman dengan teks yang berhasil diekstrak |
-| `chunks_stored` | Jumlah potongan yang dimasukkan ke Qdrant |
+Karena `Temperature` baru kepakai belakangan waktu kirim prompt ke LLM setelah pencarian di Qdrant beres. Jadi isi data vektor di Qdrant tidak ada yang berubah.
 
-### `POST /ask`
+### 8. Menurut kalian, apakah ada satu konfigurasi RAG yang akan selalu paling bagus untuk semua jenis dokumen?
 
-Content type: `application/json`.
+Menurut saya tidak ada. PDF materi slide pendek seperti yang saya pakai cocok di `Chunk Size = 100` dan `TOP_K = 4`, tapi kalau dokumennya berupa buku tebal, artikel panjang, atau tanya-jawab singkat pasti butuh settingan yang beda lagi.
 
-```json
-{
-  "question": "Apa rekomendasi utama dalam laporan ini?"
-}
-```
+# Personal Reflection
 
-Contoh respons:
+### Bagian eksperimen mana yang hasilnya paling berbeda dari dugaan kalian?
 
-```json
-{
-  "answer": "Rekomendasi utama adalah **memperkuat pemantauan risiko**.",
-  "sources": [
-    {
-      "source": "laporan.pdf",
-      "page": 3,
-      "score": 0.82
-    }
-  ]
-}
-```
+Di bagian **`TOP_K = 8`** dan **`Chunk Overlap = 40`**. Awalnya saya kira makin besar angkanya bakal makin lengkap dan bagus hasilnya, ternyata `TOP_K = 8` malah narik halaman awal slide yang ga relevan, terus overlap `40` juga tidak bikin skor pencariannya naik sama sekali.
 
-Contoh PowerShell:
+### Parameter mana yang awalnya kalian anggap tidak terlalu penting tetapi ternyata berpengaruh?
 
-```powershell
-$body = @{ question = 'Apa rekomendasi utama dalam laporan ini?' } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/ask' -ContentType 'application/json' -Body $body
-```
+`Chunk Size`. Awalnya kelihatan cuma kayak batas panjang teks biasa, tapi pas dikecilkan ke `50` ternyata jumlah chunk naik hampir dua kali lipat jadi `47` dan bikin poin _Automasi_ di Pertanyaan 2 hilang dari jawaban.
 
-### `POST /brief`
+### Setelah mengerjakan tugas ini, bagaimana kalian menjelaskan hubungan antara Retrieval dan Generation pada RAG?
 
-Content type: `application/json`.
+Simpelnya, **Retrieval** itu bagian yang nyari bahan bacaan yang tepat dari PDF lewat `Chunk Size`, `Chunk Overlap`, dan `TOP_K`, sedangkan **Generation** itu bagian LLM yang merangkum bahan tadi jadi jawaban lewat `Temperature`. Sebagus apa pun model LLM-nya, kalau tahap Retrieval salah ambil potongan halaman, jawabannya tetap bakal kurang pas.
 
-```json
-{
-  "topic": "Risiko operasional dan mitigasi"
-}
-```
+### Jika aplikasi ini dikembangkan lebih lanjut, parameter atau bagian apa lagi yang ingin kalian coba?
 
-Contoh respons:
+Saya ingin coba nambahin batas skor minimal atau `score_threshold` di Qdrant supaya halaman yang skornya kerendahan seperti di bawah `0.45` otomatis dibuang dan tidak ikut dikirim ke LLM. Selain itu menarik juga coba model embedding yang batas tokennya lebih besar dari 128 token.
 
-```json
-{
-  "topic": "Risiko operasional dan mitigasi",
-  "brief": "## Summary\nRingkasan topik.\n\n## Key Points\n- Poin utama.\n\n## Source References\n- laporan.pdf, halaman 3.",
-  "sources": [
-    {
-      "source": "laporan.pdf",
-      "page": 3,
-      "score": 0.82
-    }
-  ]
-}
-```
+# AI Usage
 
-Contoh PowerShell:
+### AI tools yang digunakan
 
-```powershell
-$body = @{ topic = 'Risiko operasional dan mitigasi' } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/brief' -ContentType 'application/json' -Body $body
-```
+Antigravity AI Assistant.
 
-### Respons kegagalan
+### AI digunakan untuk membantu bagian apa?
 
-| Status | Kondisi |
-| --- | --- |
-| `400` | Nama file kosong atau ekstensi bukan `.pdf` pada ingestion |
-| `422` | Field wajib tidak dikirim atau tipe request tidak sesuai skema FastAPI |
-| `500` | Kegagalan ekstraksi, embedding, penyimpanan, atau proses backend lain |
+Membantu menjelaskan alur tugas RAG, menyiapkan kerangka template laporan di `README.md`, membantu menjalankan pengujian parameter lanjutan beserta reset database Qdrant, serta merapikan format penulisan di `README.md`.
 
-Ingestion mengembalikan pesan exception dalam field `detail`, misalnya:
+### Bagian eksperimen mana yang kalian lakukan dan evaluasi sendiri?
 
-```json
-{
-  "detail": "No readable text was found in the PDF."
-}
-```
-
-Endpoint `/ask` dan `/brief` saat ini tidak membungkus exception dengan format error khusus. Kegagalan server dapat menghasilkan respons non-JSON; frontend menampilkannya sebagai pesan kegagalan umum. Field pertanyaan/topik wajib berupa string, tetapi validasi string kosong atau whitespace hanya dilakukan di frontend saat ini.
-
-## Struktur proyek
-
-```text
-rag-learn/
-├── main.py                     # Route API, halaman utama, dan static files
-├── schemas.py                  # Model request pertanyaan dan brief
-├── config.py                   # Environment, lokasi data, dan parameter RAG
-├── rag.py                      # Ingestion, retrieval, prompt, dan referensi
-├── pdf_loader.py               # Ekstraksi teks PDF per halaman
-├── chunker.py                  # Pemecahan teks berbasis tokenizer
-├── embeddings.py               # Inisialisasi model dan embedding
-├── vector_store.py             # Koleksi, upsert, dan pencarian Qdrant lokal
-├── llm.py                      # Integrasi async dengan Groq
-├── requirements.txt            # Dependensi Python
-├── .env.example                # Template konfigurasi
-├── .gitignore
-├── DESIGN-SKYNIGHT-SUBTLE.md    # Spesifikasi desain website
-├── README.md
-├── static/
-│   ├── index.html              # Struktur website
-│   ├── styles.css              # Token desain, komponen, dan gaya Markdown
-│   ├── app.js                  # API client, upload, tab, dan renderer
-│   └── vendor/                 # Marked, DOMPurify, dan lisensi
-├── data/
-│   └── uploads/                # PDF yang diunggah
-└── qdrant_data/                # Database vektor lokal
-```
-
-## Penyimpanan dan siklus data
-
-| Data | Lokasi | Perilaku |
-| --- | --- | --- |
-| PDF asli | `data/uploads/` | Disimpan sebelum ingestion dijalankan |
-| Vektor, teks potongan, metadata | `qdrant_data/` | Persisten pada disk dan digunakan lintas sesi browser |
-| Daftar upload frontend | `sessionStorage`, key `simple-rag-session-uploads` | Metadata upload untuk sesi tab; bukan daftar seluruh koleksi |
-| Jawaban dan brief pada UI | Memori halaman / DOM | Hilang saat halaman dimuat ulang |
-| Model dan tokenizer | Cache library Hugging Face | Diunduh ketika belum tersedia |
-
-Tidak ada endpoint untuk daftar seluruh dokumen, unduh PDF, hapus dokumen, atau reset koleksi. Menghapus item dari penyimpanan browser tidak menghapus data backend. Menghapus PDF dari folder upload juga tidak otomatis menghapus potongan yang sudah tersimpan di Qdrant.
-
-Upload ulang membuat point ID baru dan menambahkan potongan lagi, tanpa deduplikasi. Jika nama file sama, PDF pada disk ditimpa sementara potongan lama tetap ada dalam koleksi.
-
-Untuk memulai knowledge base baru tanpa membuang data lama, hentikan server lalu ubah `QDRANT_PATH` ke direktori baru dalam `config.py`; setelah server dijalankan kembali, unggah dokumen yang diperlukan. Data lama tetap ada pada path sebelumnya.
-
-## Kustomisasi
-
-- **Warna, radius, font:** ubah token `:root` pada `static/styles.css`, dengan [spesifikasi desain](DESIGN-SKYNIGHT-SUBTLE.md) sebagai referensi.
-- **Gaya tabel dan Markdown:** ubah selector `.markdown-body` dan `.markdown-table-scroll`.
-- **Layout dan teks antarmuka:** edit `static/index.html`.
-- **Perilaku API client:** edit `static/app.js`.
-- **Prompt dan struktur respons:** edit system prompt di `rag.py`.
-- **Model generasi:** ubah `GROQ_MODEL` dalam `.env` lalu restart server.
-- **Jumlah konteks dan chunking:** ubah parameter di `config.py`. Perubahan chunking berlaku untuk ingestion baru; dokumen lama perlu diindeks ulang pada koleksi baru agar konsisten.
-- **Library frontend:** informasi versi, sumber, dan lisensi tersedia di [static/vendor/README.md](static/vendor/README.md).
-
-## Batasan aplikasi
-
-- PDF berbasis gambar belum diproses dengan OCR.
-- Pencarian memakai teks hasil ekstraksi, bukan pemahaman visual terhadap gambar atau layout tabel PDF.
-- Seluruh dokumen memakai satu knowledge base; belum ada autentikasi, pemisahan pengguna, atau filter dokumen per pertanyaan.
-- Tidak ada riwayat percakapan atau konteks pertanyaan sebelumnya yang dikirim ke LLM.
-- Respons belum menggunakan streaming.
-- Retrieval mengambil potongan terdekat tanpa threshold relevansi atau reranking.
-- Prompt menginstruksikan LLM memakai konteks saja, tetapi kualitas jawaban tetap dipengaruhi retrieval dan perilaku model.
-- File upload dibaca penuh ke memori, tanpa batas ukuran khusus pada kode aplikasi.
-- Ingestion menjalankan ekstraksi dan embedding secara sinkron dalam handler; belum ada antrean background.
-- Qdrant lokal dipakai oleh satu proses. Deployment multiproses membutuhkan perubahan arsitektur penyimpanan.
-- Dependensi Python dalam `requirements.txt` belum dipin ke versi tertentu.
-- Aplikasi belum menyediakan kontrol akses dan pembatasan permintaan untuk layanan publik.
-
-## Pemecahan masalah
-
-### `GROQ_API_KEY` belum diisi atau ditolak
-
-Isi API key pada `.env` di root proyek, pastikan key aktif, lalu restart server. Jangan menaruh key di file frontend atau membagikan `.env`.
-
-### Model Groq tidak tersedia / rate limit
-
-Gunakan model yang dapat diakses akun Anda melalui `GROQ_MODEL`. Untuk rate limit, tunggu sebelum mengirim ulang dan perhatikan batas akun. Detail exception dapat dilihat pada terminal server.
-
-### Startup lama atau pengunduhan model gagal
-
-Pastikan koneksi internet tersedia dan cache model dapat ditulis. Model embedding serta tokenizer dimuat saat modul backend diimpor, sehingga website belum tersedia sebelum inisialisasi selesai.
-
-### `No readable text was found in the PDF.`
-
-Dokumen tidak menghasilkan teks yang dapat diproses. Gunakan PDF berbasis teks atau lakukan OCR terlebih dahulu. PDF rusak atau terenkripsi juga dapat memerlukan perbaikan sebelum diunggah.
-
-### Direktori Qdrant sedang dipakai
-
-Hentikan proses lain yang memakai `qdrant_data/`. Jalankan satu instance backend dengan satu worker untuk penyimpanan lokal.
-
-### Daftar upload kosong setelah menutup tab
-
-Daftar UI berasal dari sesi tab browser. Koleksi backend tetap ada di disk dan masih dapat ditelusuri melalui pertanyaan atau brief.
-
-### Respons kurang relevan
-
-Gunakan pertanyaan lebih spesifik, pastikan teks PDF dapat diekstrak, dan perhatikan sumber yang dikembalikan. Sesuaikan parameter retrieval atau gunakan knowledge base baru yang lebih fokus bila dokumen bercampur.
-
-### Markdown masih muncul sebagai teks biasa
-
-Muat ulang halaman setelah perubahan asset frontend. Pastikan file `static/vendor/marked.umd.js` dan `static/vendor/purify.min.js` ikut disalin ketika memindahkan proyek. Fallback teks digunakan bila library tidak termuat. Agar tabel dirender, output harus memakai sintaks tabel Markdown yang valid.
-
-### Tampilan font berbeda
-
-Font berasal dari Google Fonts. Jika akses jaringan ke layanan tersebut tidak tersedia, browser menggunakan font fallback; fungsi aplikasi dan rendering Markdown lokal tetap tersedia.
+Memilih file PDF materi kuliah `Minggu 8 - Containerization & Automation.pdf`, menentukan dua pertanyaan pengujian, mencoba langsung perubahan parameter `Temperature` lewat tampilan web aplikasi, serta mengecek dan menulis ulang observasi maupun kesimpulan sesuai pemahaman sendiri.
