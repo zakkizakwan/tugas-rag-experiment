@@ -5,5 +5,4 @@ __pycache__/
 pycache/
 qdrant_data/
 data/uploads/
-*.pdf
 ini_jawaban.MD
